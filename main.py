@@ -9,8 +9,10 @@ average by a clear margin while the 60-bar return is not negative, then it
 sits on the position until one of three things happens -- the price gives
 back 100 bps from the best close seen since entry, the price slips 60 bps
 under that same average, or the position has gained 500 bps over its filled
-cost -- and after any exit it waits 60 bars before it is allowed to enter
-again, so a choppy stretch cannot make it churn. It never shorts, never uses
+cost -- and after any exit it waits before it is allowed to enter again, so
+a choppy stretch cannot make it churn: 60 bars after a take-profit exit,
+when the drift may still be favourable, and 120 bars after a stop-out, when
+the drift has just turned against it. It never shorts, never uses
 leverage, never reads the clock or the environment, and every decision is a
 pure function of the bars it has been sent, so two runs on the same data
 answer identically.
@@ -38,7 +40,8 @@ ENTRY_ABOVE_SLOW_BPS = 30  # close must sit this far above the slow average
 EXIT_BELOW_SLOW_BPS = 60   # exit when the close falls this far under it
 TRAIL_BPS = 100            # exit when the close gives back this much from the peak
 TAKE_BPS = 500             # exit when the gain over filled cost reaches this
-COOLDOWN_BARS = 60         # bars to wait after an exit before re-entering
+COOLDOWN_AFTER_WIN_BARS = 60   # bars to wait after a take-profit exit
+COOLDOWN_AFTER_LOSS_BARS = 120  # bars to wait after a stop-out (trail / EMA)
 MAX_SLIPPAGE_BPS = 200     # per-order slippage bound, measured from latest close
 
 
@@ -98,7 +101,10 @@ class TrendRider:
             trail_bps = (self.peak / close - 1.0) * 10000
             gain_bps = (close / self.entry_cost - 1.0) * 10000
             if trail_bps >= TRAIL_BPS or below_slow_bps >= EXIT_BELOW_SLOW_BPS or gain_bps >= TAKE_BPS:
-                self.cooldown = COOLDOWN_BARS
+                # a take-profit exit leaves the drift possibly intact (short
+                # wait); a stop-out means the drift turned against us (long wait)
+                self.cooldown = (COOLDOWN_AFTER_WIN_BARS if gain_bps >= TAKE_BPS
+                                 else COOLDOWN_AFTER_LOSS_BARS)
                 return [{"side": "sell", "symbol": SYMBOL, "qty": holding.qty,
                          "max_slippage_bps": MAX_SLIPPAGE_BPS}]
             return []
